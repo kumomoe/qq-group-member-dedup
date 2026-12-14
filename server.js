@@ -232,6 +232,16 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, mode: 'read-only', port: PORT });
   }
 
+  if (req.method === 'POST' && urlObj.pathname === '/api/shutdown') {
+    sendJson(res, 200, { ok: true, message: '本地服务正在关闭' });
+    console.log('收到网页关闭指令，正在退出本地服务...');
+    setTimeout(() => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 300);
+    }, 100);
+    return;
+  }
+
   if (req.method === 'POST' && urlObj.pathname === '/api/groups') {
     try {
       const body = await readJsonBody(req);

@@ -50,6 +50,7 @@
     btnDemo: $('btnDemo'),
     inputImportJson: $('inputImportJson'),
     btnExportJson: $('btnExportJson'),
+    btnShutdown: $('btnShutdown'),
 
     groupSummaryText: $('groupSummaryText'),
     selectedCountBadge: $('selectedCountBadge'),
@@ -1024,6 +1025,27 @@
     showToast('已加载 3 个示例群数据，可直接查看多群查重效果', 'success');
   }
 
+  async function shutdownServer() {
+    if (!window.confirm('确定要关闭本地后台服务吗？\n关闭后可直接关掉此网页；下次使用时双击「启动.bat」即可。')) {
+      return;
+    }
+    els.btnShutdown.disabled = true;
+    els.btnShutdown.textContent = '正在关闭...';
+    try {
+      await fetch('/api/shutdown', { method: 'POST' });
+    } catch {
+      // 服务进程退出可能提前断开连接，属正常现象
+    }
+    const overlay = document.createElement('div');
+    overlay.className = 'shutdown-overlay';
+    overlay.innerHTML = `
+      <div class="shutdown-box">
+        <h2>本地服务已关闭</h2>
+        <p>后台进程已安全退出（零占用），现在可以直接关闭此浏览器标签页。<br/>下次使用时双击项目目录中的「启动.bat」即可。</p>
+      </div>`;
+    document.body.appendChild(overlay);
+  }
+
   function switchTab(tabName) {
     state.activeTab = tabName;
     document.querySelectorAll('.view-tab').forEach((btn) => {
@@ -1081,6 +1103,7 @@
     els.btnDemo.addEventListener('click', loadDemoData);
     els.btnExportJson.addEventListener('click', exportJsonSnapshot);
     els.inputImportJson.addEventListener('change', (e) => importJsonSnapshot(e.target.files[0]));
+    els.btnShutdown.addEventListener('click', shutdownServer);
 
     // Category tabs
     els.categoryTabs.addEventListener('click', (e) => {
