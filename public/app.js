@@ -16,6 +16,11 @@
     activeTab: 'duplicates',
     isFetching: false,
     abortFetch: false,
+    isDemoMode: false,
+
+    // Selected (gc::uin) keys for batch kick
+    kickSelections: new Set(),
+    isKicking: false,
 
     // Duplicate tab state
     dupSearch: '',
@@ -93,6 +98,9 @@
     dupSortSelect: $('dupSortSelect'),
     chkExcludeManagers: $('chkExcludeManagers'),
     chkExcludeBot: $('chkExcludeBot'),
+    btnDupSelectAllKickable: $('btnDupSelectAllKickable'),
+    btnDupClearKick: $('btnDupClearKick'),
+    btnDupKickSelected: $('btnDupKickSelected'),
     btnExportDupCsv: $('btnExportDupCsv'),
     dupListContainer: $('dupListContainer'),
     dupPagination: $('dupPagination'),
@@ -102,9 +110,22 @@
     memRoleFilter: $('memRoleFilter'),
     memSortSelect: $('memSortSelect'),
     chkOnlyDupMembers: $('chkOnlyDupMembers'),
+    chkMemSelectPage: $('chkMemSelectPage'),
+    btnMemClearKick: $('btnMemClearKick'),
+    btnMemKickSelected: $('btnMemKickSelected'),
     btnExportAllCsv: $('btnExportAllCsv'),
     memTableBody: $('memTableBody'),
     memPagination: $('memPagination'),
+
+    kickModal: $('kickModal'),
+    btnCloseKickModal: $('btnCloseKickModal'),
+    kickDemoBanner: $('kickDemoBanner'),
+    kickSummaryText: $('kickSummaryText'),
+    kickPreviewList: $('kickPreviewList'),
+    chkKickRejectFuture: $('chkKickRejectFuture'),
+    kickProgressText: $('kickProgressText'),
+    btnCancelKick: $('btnCancelKick'),
+    btnConfirmKick: $('btnConfirmKick'),
 
     toastContainer: $('toastContainer'),
   };
@@ -169,6 +190,46 @@
     if (cat === 'create') return '我创建';
     if (cat === 'manage') return '我管理';
     return '我加入';
+  }
+
+  function kickKey(gc, uin) {
+    return `${gc}::${uin}`;
+  }
+
+  function getGroupCategory(gc) {
+    const g = state.groups.find((item) => item.gc === gc);
+    return g ? g.category : 'join';
+  }
+
+  /**
+   * 判断当前账号是否有权限从指定群移除该成员
+   * - 我创建的群(create)：可移除管理员(1)与普通成员(2)，不可移除群主(0)
+   * - 我管理的群(manage)：仅可移除普通成员(2)，不可移除群主(0)与管理员(1)
+   * - 我加入的群(join)：无踢人权限
+   */
+  function getKickPermission(gc, role) {
+    const cat = getGroupCategory(gc);
+    if (cat === 'join') {
+      return { allowed: false, reason: '你在该群不是群主或管理员，无踢人权限' };
+    }
+    if (role === 0) {
+      return { allowed: false, reason: '不能移除群主' };
+    }
+    if (cat === 'manage' && role === 1) {
+      return { allowed: false, reason: '管理员不能移除其他管理员' };
+    }
+    return { allowed: true, reason: '勾选后可批量踢出该群' };
+  }
+
+  function updateKickButtons() {
+    const cnt = state.kickSelections.size;
+    els.btnDupKickSelected.disabled = cnt === 0 || state.isKicking;
+    els.btnDupKickSelected.textContent = `一键踢出已选 (${cnt})`;
+    els.btnDupClearKick.classList.toggle('hidden', cnt === 0);
+
+    els.btnMemKickSelected.disabled = cnt === 0 || state.isKicking;
+    els.btnMemKickSelected.textContent = `一键踢出已选 (${cnt})`;
+    els.btnMemClearKick.classList.toggle('hidden', cnt === 0);
   }
 
   function sleep(ms) {
@@ -375,6 +436,7 @@
 
     renderDuplicatesTab(analysis);
     renderMembersTab(analysis);
+    updateKickButtons();
   }
 
   function getFilteredDuplicates(analysis) {
@@ -468,8 +530,21 @@
               : speakDiffDays <= 3
                 ? 'time-active'
                 : '';
+            const key = kickKey(r.gc, r.uin);
+            const perm = getKickPermission(r.gc, r.role);
+            const isChecked = perm.allowed && state.kickSelections.has(key);
             return `
-              <tr>
+              <tr class="${isChecked ? 'row-kick-selected' : ''}">
+                <td>
+                  <input
+                    type="checkbox"
+                    class="kick-checkbox"
+                    data-kick-key="${escapeHtml(key)}"
+                    ${isChecked ? 'checked' : ''}
+                    ${perm.allowed ? '' : 'disabled'}
+                    title="${escapeHtml(perm.reason)}"
+                  />
+                </td>
                 <td>
                   <strong>${escapeHtml(r.gn)}</strong>
                   <span class="muted-text mono">(${escapeHtml(r.gc)})</span>
@@ -512,9 +587,10 @@
             <table class="dup-subtable">
               <thead>
                 <tr>
-                  <th style="width: 32%">所在群</th>
+                  <th style="width: 36px">选</th>
+                  <th style="width: 30%">所在群</th>
                   <th style="width: 10%">身份</th>
-                  <th style="width: 18%">群名片</th>
+                  <th style="width: 17%">群名片</th>
                   <th style="width: 20%">入群时间</th>
                   <th style="width: 20%">最后发言时间</th>
                 </tr>
@@ -578,13 +654,14 @@
     if (!filtered.length) {
       els.memTableBody.innerHTML = `
         <tr>
-          <td colspan="9">
+          <td colspan="10">
             <div class="empty-state">
               <p>暂无匹配的成员数据</p>
               <span>${analysis.allRows.length ? '尝试放宽搜索或筛选条件。' : '请先在左侧选择群并拉取成员。'}</span>
             </div>
           </td>
         </tr>`;
+      els.chkMemSelectPage.checked = false;
       els.memPagination.classList.add('hidden');
       return;
     }
@@ -594,11 +671,29 @@
     const start = (state.memPage - 1) * UI_PAGE_SIZE;
     const pageItems = filtered.slice(start, start + UI_PAGE_SIZE);
 
+    const kickableOnPage = pageItems.filter((r) => getKickPermission(r.gc, r.role).allowed);
+    els.chkMemSelectPage.checked =
+      kickableOnPage.length > 0 &&
+      kickableOnPage.every((r) => state.kickSelections.has(kickKey(r.gc, r.uin)));
+
     els.memTableBody.innerHTML = pageItems
       .map((r) => {
         const dupCnt = analysis.dupCountMap.get(r.uin) || 1;
+        const key = kickKey(r.gc, r.uin);
+        const perm = getKickPermission(r.gc, r.role);
+        const isChecked = perm.allowed && state.kickSelections.has(key);
         return `
-          <tr>
+          <tr class="${isChecked ? 'row-kick-selected' : ''}">
+            <td>
+              <input
+                type="checkbox"
+                class="kick-checkbox"
+                data-kick-key="${escapeHtml(key)}"
+                ${isChecked ? 'checked' : ''}
+                ${perm.allowed ? '' : 'disabled'}
+                title="${escapeHtml(perm.reason)}"
+              />
+            </td>
             <td>
               <div class="user-cell">
                 <img
@@ -700,6 +795,8 @@
         ...(data.groups.manage || []),
         ...(data.groups.join || []),
       ];
+      state.isDemoMode = false;
+      state.kickSelections.clear();
       state.groups = all;
       // Preserve selections that still exist
       const validGcs = new Set(all.map((g) => g.gc));
@@ -969,6 +1066,8 @@
       if (!Array.isArray(data.groups) || typeof data.membersByGroup !== 'object') {
         throw new Error('JSON 文件格式不正确');
       }
+      state.isDemoMode = false;
+      state.kickSelections.clear();
       state.groups = data.groups;
       state.membersByGroup = new Map(Object.entries(data.membersByGroup));
       state.selectedGcs = new Set(
@@ -1021,6 +1120,8 @@
       { uin: '99600333', nick: '只在三群', card: '', role: 2, g: 1, qage: 4, join_time: now - 5 * day, last_speak_time: now - 2 * day, level_name: '冒泡', point: 18 },
     ];
 
+    state.isDemoMode = true;
+    state.kickSelections.clear();
     state.groups = demoGroups;
     state.selectedGcs = new Set(demoGroups.map((g) => g.gc));
     state.membersByGroup = new Map([
@@ -1032,6 +1133,155 @@
     switchTab('duplicates');
     renderAll();
     showToast('已加载 3 个示例群数据，可直接查看多群查重效果', 'success');
+  }
+
+  // Batch Kick Modal & Execution
+  function collectKickTargetsByGroup() {
+    const byGroup = new Map();
+    for (const key of state.kickSelections) {
+      const [gc, uin] = key.split('::');
+      const cache = state.membersByGroup.get(gc);
+      if (!cache) continue;
+      const member = cache.mems.find((m) => m.uin === uin);
+      if (!member) continue;
+      const perm = getKickPermission(gc, member.role);
+      if (!perm.allowed) continue;
+
+      if (!byGroup.has(gc)) {
+        byGroup.set(gc, { gc, gn: cache.gn, members: [] });
+      }
+      byGroup.get(gc).members.push(member);
+    }
+    return [...byGroup.values()];
+  }
+
+  function openKickModal() {
+    const groups = collectKickTargetsByGroup();
+    const totalCount = groups.reduce((acc, g) => acc + g.members.length, 0);
+    if (!totalCount) {
+      showToast('请先勾选至少一名可移除的成员', 'error');
+      return;
+    }
+    if (!state.isDemoMode && !els.cookieInput.value.trim()) {
+      showToast('请先登录或填入 Cookie 再执行踢出操作', 'error');
+      return;
+    }
+
+    els.kickDemoBanner.classList.toggle('hidden', !state.isDemoMode);
+    els.kickSummaryText.textContent = `即将从 ${groups.length} 个群中移除共 ${totalCount} 人次，请仔细核对以下名单：`;
+    els.chkKickRejectFuture.checked = false;
+    els.kickProgressText.classList.add('hidden');
+    els.btnConfirmKick.disabled = false;
+    els.btnConfirmKick.textContent = `确认踢出 (${totalCount})`;
+
+    els.kickPreviewList.innerHTML = groups
+      .map(
+        (g) => `
+          <div class="kick-group-block">
+            <div class="kick-group-title">
+              <span>${escapeHtml(g.gn)} <span class="muted-text mono">(${escapeHtml(g.gc)})</span></span>
+              <span class="muted-text">${g.members.length} 人</span>
+            </div>
+            <div class="kick-member-chips">
+              ${g.members
+                .map(
+                  (m) =>
+                    `<span class="kick-chip">${escapeHtml(m.card || m.nick || '(无名)')} <span class="mono">(${escapeHtml(m.uin)})</span></span>`
+                )
+                .join('')}
+            </div>
+          </div>`
+      )
+      .join('');
+
+    els.kickModal.classList.remove('hidden');
+  }
+
+  function closeKickModal() {
+    if (state.isKicking) return;
+    els.kickModal.classList.add('hidden');
+  }
+
+  async function executeBatchKick() {
+    const groups = collectKickTargetsByGroup();
+    const totalCount = groups.reduce((acc, g) => acc + g.members.length, 0);
+    if (!totalCount) return;
+
+    const flag = els.chkKickRejectFuture.checked ? 1 : 0;
+    const cookie = els.cookieInput.value.trim();
+
+    state.isKicking = true;
+    els.btnConfirmKick.disabled = true;
+    els.btnCancelKick.disabled = true;
+    els.btnConfirmKick.textContent = '正在执行...';
+    els.kickProgressText.classList.remove('hidden');
+    updateKickButtons();
+
+    let successCount = 0;
+    let failCount = 0;
+
+    try {
+      for (const g of groups) {
+        const uins = g.members.map((m) => m.uin);
+        // 每批最多 20 人，避免触发频控
+        for (let i = 0; i < uins.length; i += 20) {
+          const batch = uins.slice(i, i + 20);
+          els.kickProgressText.textContent = `正在处理「${g.gn}」(${Math.min(i + batch.length, uins.length)}/${uins.length})...`;
+
+          if (state.isDemoMode) {
+            await sleep(220);
+            removeMembersFromCache(g.gc, batch);
+            successCount += batch.length;
+          } else {
+            try {
+              const resp = await fetch('/api/kick', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cookie, gc: g.gc, uins: batch, flag }),
+              });
+              const data = await resp.json();
+              if (!data.ok) {
+                throw new Error(data.error || '移除失败');
+              }
+              removeMembersFromCache(g.gc, batch);
+              successCount += batch.length;
+            } catch (err) {
+              failCount += batch.length;
+              showToast(`群「${g.gn}」部分成员踢出失败：${err.message}`, 'error');
+            }
+            await sleep(450);
+          }
+        }
+      }
+
+      if (failCount === 0) {
+        showToast(
+          state.isDemoMode
+            ? `[示例演示] 已模拟踢出 ${successCount} 人次`
+            : `成功踢出 ${successCount} 人次，已自动更新查重列表`,
+          'success'
+        );
+      } else {
+        showToast(`踢出完成：成功 ${successCount} 人次，失败 ${failCount} 人次`, 'error');
+      }
+    } finally {
+      state.isKicking = false;
+      els.btnCancelKick.disabled = false;
+      els.kickModal.classList.add('hidden');
+      renderAll();
+    }
+  }
+
+  function removeMembersFromCache(gc, kickedUins) {
+    const kickedSet = new Set(kickedUins);
+    const cache = state.membersByGroup.get(gc);
+    if (cache) {
+      cache.mems = cache.mems.filter((m) => !kickedSet.has(m.uin));
+      cache.count = cache.mems.length;
+    }
+    for (const uin of kickedUins) {
+      state.kickSelections.delete(kickKey(gc, uin));
+    }
   }
 
   // QQ QR Login
@@ -1307,6 +1557,28 @@
       state.dupPage = 1;
       renderDuplicatesTab(computeAnalysis());
     });
+    els.btnDupSelectAllKickable.addEventListener('click', () => {
+      const analysis = computeAnalysis();
+      const filtered = getFilteredDuplicates(analysis);
+      let added = 0;
+      for (const entry of filtered) {
+        for (const r of entry.records) {
+          if (getKickPermission(r.gc, r.role).allowed) {
+            state.kickSelections.add(kickKey(r.gc, r.uin));
+            added++;
+          }
+        }
+      }
+      if (!added) {
+        showToast('当前列表中没有可踢出的成员（仅可踢你创建/管理的群内低权限成员）');
+      }
+      renderAll();
+    });
+    els.btnDupClearKick.addEventListener('click', () => {
+      state.kickSelections.clear();
+      renderAll();
+    });
+    els.btnDupKickSelected.addEventListener('click', openKickModal);
     els.btnExportDupCsv.addEventListener('click', exportDuplicatesCsv);
 
     // Member filters
@@ -1335,7 +1607,45 @@
       state.memPage = 1;
       renderMembersTab(computeAnalysis());
     });
+    els.chkMemSelectPage.addEventListener('change', () => {
+      const analysis = computeAnalysis();
+      const filtered = getFilteredMembers(analysis);
+      const start = (state.memPage - 1) * UI_PAGE_SIZE;
+      const pageItems = filtered.slice(start, start + UI_PAGE_SIZE);
+      for (const r of pageItems) {
+        if (!getKickPermission(r.gc, r.role).allowed) continue;
+        const key = kickKey(r.gc, r.uin);
+        if (els.chkMemSelectPage.checked) state.kickSelections.add(key);
+        else state.kickSelections.delete(key);
+      }
+      renderAll();
+    });
+    els.btnMemClearKick.addEventListener('click', () => {
+      state.kickSelections.clear();
+      renderAll();
+    });
+    els.btnMemKickSelected.addEventListener('click', openKickModal);
     els.btnExportAllCsv.addEventListener('click', exportAllMembersCsv);
+
+    // Kick modal events
+    els.btnCloseKickModal.addEventListener('click', closeKickModal);
+    els.btnCancelKick.addEventListener('click', closeKickModal);
+    els.btnConfirmKick.addEventListener('click', executeBatchKick);
+    els.kickModal.addEventListener('click', (e) => {
+      if (e.target === els.kickModal) closeKickModal();
+    });
+
+    // Delegated checkbox toggle for kick selection
+    document.body.addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-kick-key]');
+      if (!cb) return;
+      const key = cb.getAttribute('data-kick-key');
+      if (cb.checked) state.kickSelections.add(key);
+      else state.kickSelections.delete(key);
+      const tr = cb.closest('tr');
+      if (tr) tr.classList.toggle('row-kick-selected', cb.checked);
+      updateKickButtons();
+    });
 
     // Delegated click for copy UIN & jump to duplicate
     document.body.addEventListener('click', (e) => {

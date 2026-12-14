@@ -351,6 +351,108 @@ a:hover {
   color: var(--text-muted);
 }
 
+/* Kick Selection & Confirmation Modal */
+.kick-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--danger);
+  cursor: pointer;
+}
+
+.kick-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.row-kick-selected {
+  background: #fff5f5 !important;
+}
+
+.modal-card-wide {
+  max-width: 560px;
+}
+
+.kick-modal-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kick-demo-banner {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid #bae0ff;
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.kick-warning-text {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.kick-preview-list {
+  max-height: 290px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kick-group-block {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.kick-group-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kick-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kick-chip {
+  font-size: 12px;
+  background: #fff1f2;
+  color: #9f1239;
+  border: 1px solid #fecdd3;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.kick-flag-check {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.modal-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .btn-sm {
   height: 32px;
   padding: 0 12px;

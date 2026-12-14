@@ -15,8 +15,8 @@
         <div>
           <div class="brand-title-row">
             <h1>QQ群多群成员查重工具</h1>
-            <span class="safety-badge" title="后端仅开放只读查询接口，绝不调用踢人/删除/修改接口">
-              <span class="dot"></span>纯只读模式 · 零写操作
+            <span class="safety-badge" title="所有数据与凭证仅在本地运行，批量踢出前需经二次确认">
+              <span class="dot"></span>本地运行 · 踢人需二次确认
             </span>
           </div>
           <p class="brand-sub">支持多选群（含我创建 / 管理 / 加入的群）、汇总成员列表、跨群查重并展示入群与最后发言时间</p>
@@ -204,6 +204,9 @@
                   <input id="chkExcludeBot" type="checkbox" checked />
                   <span>排除 Q群管家</span>
                 </label>
+                <button id="btnDupSelectAllKickable" class="btn btn-sm btn-ghost" type="button">勾选当前可踢</button>
+                <button id="btnDupClearKick" class="btn btn-sm btn-ghost hidden" type="button">清空勾选</button>
+                <button id="btnDupKickSelected" class="btn btn-sm btn-danger" type="button" disabled>一键踢出已选 (0)</button>
                 <button id="btnExportDupCsv" class="btn btn-sm btn-secondary" type="button" disabled>导出重复 CSV</button>
               </div>
             </div>
@@ -247,6 +250,8 @@
                   <input id="chkOnlyDupMembers" type="checkbox" />
                   <span>仅看重复成员</span>
                 </label>
+                <button id="btnMemClearKick" class="btn btn-sm btn-ghost hidden" type="button">清空勾选</button>
+                <button id="btnMemKickSelected" class="btn btn-sm btn-danger" type="button" disabled>一键踢出已选 (0)</button>
                 <button id="btnExportAllCsv" class="btn btn-sm btn-secondary" type="button" disabled>导出全部 CSV</button>
               </div>
             </div>
@@ -255,6 +260,7 @@
               <table class="data-table">
                 <thead>
                   <tr>
+                    <th style="width: 38px"><input id="chkMemSelectPage" type="checkbox" title="全选当前页可踢成员" /></th>
                     <th>成员</th>
                     <th>群名片</th>
                     <th>QQ号</th>
@@ -268,7 +274,7 @@
                 </thead>
                 <tbody id="memTableBody">
                   <tr>
-                    <td colspan="9">
+                    <td colspan="10">
                       <div class="empty-state">
                         <p>暂无成员数据</p>
                         <span>请先在左侧选择群并拉取成员。</span>
@@ -305,6 +311,34 @@
         </div>
         <div id="qrStatusText" class="qr-status">等待扫码...</div>
         <p class="qr-note">仅用于调用 QQ 群官网只读查询接口，凭证仅留在本地。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 批量踢出二次确认弹窗 -->
+  <div id="kickModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="kickModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3 id="kickModalTitle">确认批量踢出群成员</h3>
+        <button id="btnCloseKickModal" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body kick-modal-body">
+        <div id="kickDemoBanner" class="kick-demo-banner hidden">
+          当前为示例数据演示模式：点击确认仅在本地模拟踢出效果，不会请求真实 QQ 接口。
+        </div>
+        <p class="kick-warning-text" id="kickSummaryText">
+          即将移除以下成员，请仔细核对群名与 QQ 号，操作不可撤销：
+        </p>
+        <div id="kickPreviewList" class="kick-preview-list"></div>
+        <label class="checkbox-inline kick-flag-check">
+          <input id="chkKickRejectFuture" type="checkbox" />
+          <span>不再接收这些成员的加群申请（拉黑，慎选）</span>
+        </label>
+        <div id="kickProgressText" class="muted-text hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelKick" class="btn btn-ghost" type="button">取消</button>
+        <button id="btnConfirmKick" class="btn btn-danger" type="button">确认踢出</button>
       </div>
     </div>
   </div>

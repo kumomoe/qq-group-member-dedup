@@ -289,15 +289,16 @@ function sendJson(res, statusCode, payload) {
 }
 
 /**
- * 统一调用 QQ 群只读接口（仅允许 get_group_list 与 search_group_members）
+ * 统一调用 QQ 群接口（仅允许白名单内的接口）
  */
-async function callQunReadOnlyApi(endpoint, cookie, paramsObj) {
+async function callQunApi(endpoint, cookie, paramsObj) {
   const ALLOWED_ENDPOINTS = new Set([
     'get_group_list',
     'search_group_members',
+    'delete_group_member',
   ]);
   if (!ALLOWED_ENDPOINTS.has(endpoint)) {
-    throw new Error('仅允许调用只读查询接口');
+    throw new Error('不允许调用未授权的接口');
   }
 
   const cleanCookie = String(cookie || '').replace(/[\r\n]+/g, '').trim();
@@ -467,7 +468,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlObj.pathname === '/api/groups') {
     try {
       const body = await readJsonBody(req);
-      const result = await callQunReadOnlyApi('get_group_list', body.cookie, {});
+      const result = await callQunApi('get_group_list', body.cookie, {});
       if (!result.ok) {
         return sendJson(res, result.status || 400, result);
       }
@@ -497,7 +498,7 @@ const server = http.createServer(async (req, res) => {
       const end = Math.max(st, Number(body.end) || (st + 39));
       const sort = Number(body.sort) || 0;
 
-      const result = await callQunReadOnlyApi('search_group_members', body.cookie, {
+      const result = await callQunApi('search_group_members', body.cookie, {
         gc,
         st,
         end,
@@ -516,6 +517,42 @@ const server = http.createServer(async (req, res) => {
         max_count: Number(d.max_count ?? 0),
         adm_num: Number(d.adm_num ?? 0),
         mems: normalizeMembers(d.mems, levelname),
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlObj.pathname === '/api/kick') {
+    try {
+      const body = await readJsonBody(req);
+      const gc = String(body.gc || '').trim();
+      if (!/^\d+$/.test(gc)) {
+        return sendJson(res, 400, { ok: false, error: '无效的群号 (gc)' });
+      }
+      const rawUins = Array.isArray(body.uins) ? body.uins : [];
+      const uins = [...new Set(rawUins.map((u) => String(u || '').trim()).filter((u) => /^\d+$/.test(u)))];
+      if (!uins.length) {
+        return sendJson(res, 400, { ok: false, error: '请选择至少一个有效 QQ 号' });
+      }
+      if (uins.length > 20) {
+        return sendJson(res, 400, { ok: false, error: '单次批量踢出最多 20 人，请分批提交' });
+      }
+      const flag = Number(body.flag) === 1 ? 1 : 0; // 0: 允许再次申请, 1: 不再接收加群申请
+
+      const result = await callQunApi('delete_group_member', body.cookie, {
+        gc,
+        ul: uins.join('|'),
+        flag,
+      });
+      if (!result.ok) {
+        return sendJson(res, result.status || 400, result);
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        gc,
+        kicked: uins,
+        flag,
       });
     } catch (err) {
       return sendJson(res, 500, { ok: false, error: err.message });
