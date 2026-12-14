@@ -47,6 +47,15 @@
     copySnippet: $('copySnippet'),
     btnCopySnippet: $('btnCopySnippet'),
     btnFetchGroups: $('btnFetchGroups'),
+    btnQrLogin: $('btnQrLogin'),
+    qrModal: $('qrModal'),
+    btnCloseQrModal: $('btnCloseQrModal'),
+    qrImage: $('qrImage'),
+    qrLoading: $('qrLoading'),
+    qrMask: $('qrMask'),
+    qrMaskText: $('qrMaskText'),
+    btnRefreshQr: $('btnRefreshQr'),
+    qrStatusText: $('qrStatusText'),
     btnDemo: $('btnDemo'),
     inputImportJson: $('inputImportJson'),
     btnExportJson: $('btnExportJson'),
@@ -1025,6 +1034,115 @@
     showToast('已加载 3 个示例群数据，可直接查看多群查重效果', 'success');
   }
 
+  // QQ QR Login
+  let qrPollTimer = null;
+  let qrSessionId = null;
+
+  function stopQrPolling() {
+    if (qrPollTimer) {
+      clearTimeout(qrPollTimer);
+      qrPollTimer = null;
+    }
+    qrSessionId = null;
+  }
+
+  function openQrLoginModal() {
+    els.qrModal.classList.remove('hidden');
+    startQrLoginSession();
+  }
+
+  function closeQrLoginModal() {
+    stopQrPolling();
+    els.qrModal.classList.add('hidden');
+  }
+
+  async function startQrLoginSession() {
+    stopQrPolling();
+    els.qrImage.classList.add('hidden');
+    els.qrMask.classList.add('hidden');
+    els.qrLoading.classList.remove('hidden');
+    els.qrLoading.textContent = '正在获取二维码...';
+    els.qrStatusText.className = 'qr-status';
+    els.qrStatusText.textContent = '正在连接 QQ 登录服务...';
+
+    try {
+      const resp = await fetch('/api/qr/create', { method: 'POST' });
+      const data = await resp.json();
+      if (!data.ok || !data.sessionId) {
+        throw new Error(data.error || '获取二维码失败');
+      }
+      qrSessionId = data.sessionId;
+      els.qrImage.src = data.qrImage;
+      els.qrLoading.classList.add('hidden');
+      els.qrImage.classList.remove('hidden');
+      els.qrStatusText.textContent = '请使用手机 QQ 扫描二维码';
+      pollQrStatus(data.sessionId);
+    } catch (err) {
+      els.qrLoading.classList.add('hidden');
+      els.qrMaskText.textContent = '获取二维码失败';
+      els.qrMask.classList.remove('hidden');
+      els.qrStatusText.className = 'qr-status qr-err';
+      els.qrStatusText.textContent = err.message || '获取二维码失败';
+    }
+  }
+
+  async function pollQrStatus(sid) {
+    if (sid !== qrSessionId || els.qrModal.classList.contains('hidden')) return;
+    try {
+      const resp = await fetch(`/api/qr/status?sessionId=${encodeURIComponent(sid)}`);
+      const data = await resp.json();
+      if (sid !== qrSessionId) return;
+
+      if (!data.ok) {
+        els.qrStatusText.className = 'qr-status qr-err';
+        els.qrStatusText.textContent = data.error || '查询登录状态失败';
+        els.qrMaskText.textContent = '登录出错，请重试';
+        els.qrMask.classList.remove('hidden');
+        stopQrPolling();
+        return;
+      }
+
+      if (data.status === 'waiting') {
+        els.qrStatusText.className = 'qr-status';
+        els.qrStatusText.textContent = '请使用手机 QQ 扫描二维码';
+        qrPollTimer = setTimeout(() => pollQrStatus(sid), 1500);
+      } else if (data.status === 'scanned') {
+        els.qrStatusText.className = 'qr-status qr-ok';
+        els.qrStatusText.textContent = '已扫码！请在手机 QQ 上点击确认登录';
+        qrPollTimer = setTimeout(() => pollQrStatus(sid), 1200);
+      } else if (data.status === 'expired') {
+        els.qrStatusText.className = 'qr-status qr-err';
+        els.qrStatusText.textContent = '二维码已失效，请点击刷新';
+        els.qrMaskText.textContent = '二维码已失效';
+        els.qrMask.classList.remove('hidden');
+        stopQrPolling();
+      } else if (data.status === 'success') {
+        stopQrPolling();
+        els.qrStatusText.className = 'qr-status qr-ok';
+        els.qrStatusText.textContent = `登录成功${data.nickname ? `（${data.nickname}）` : ''}，正在拉取群列表...`;
+        els.cookieInput.value = data.cookie || '';
+        if (els.chkSaveCookie.checked && data.cookie) {
+          localStorage.setItem(STORAGE_KEY_COOKIE, data.cookie);
+        }
+        showToast(`QQ 扫码登录成功${data.nickname ? `：${data.nickname}` : ''}`, 'success');
+        setTimeout(() => {
+          closeQrLoginModal();
+          fetchGroupList();
+        }, 500);
+      } else {
+        els.qrStatusText.className = 'qr-status qr-err';
+        els.qrStatusText.textContent = data.message || '登录中断，请刷新重试';
+        els.qrMaskText.textContent = '请刷新二维码重试';
+        els.qrMask.classList.remove('hidden');
+        stopQrPolling();
+      }
+    } catch {
+      if (sid === qrSessionId) {
+        qrPollTimer = setTimeout(() => pollQrStatus(sid), 2000);
+      }
+    }
+  }
+
   async function shutdownServer() {
     if (!window.confirm('确定要关闭本地后台服务吗？\n关闭后可直接关掉此网页；下次使用时双击「启动.bat」即可。')) {
       return;
@@ -1100,6 +1218,12 @@
     els.btnCopySnippet.addEventListener('click', () => copyText('copy(document.cookie)', '已复制命令'));
 
     els.btnFetchGroups.addEventListener('click', fetchGroupList);
+    els.btnQrLogin.addEventListener('click', openQrLoginModal);
+    els.btnCloseQrModal.addEventListener('click', closeQrLoginModal);
+    els.btnRefreshQr.addEventListener('click', startQrLoginSession);
+    els.qrModal.addEventListener('click', (e) => {
+      if (e.target === els.qrModal) closeQrLoginModal();
+    });
     els.btnDemo.addEventListener('click', loadDemoData);
     els.btnExportJson.addEventListener('click', exportJsonSnapshot);
     els.inputImportJson.addEventListener('change', (e) => importJsonSnapshot(e.target.files[0]));
