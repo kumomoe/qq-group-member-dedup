@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QQ群多群成员查重工具（纯只读）</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-icon" aria-hidden="true">Q</div>
+        <div>
+          <div class="brand-title-row">
+            <h1>QQ群多群成员查重工具</h1>
+            <span class="safety-badge" title="后端仅开放只读查询接口，绝不调用踢人/删除/修改接口">
+              <span class="dot"></span>纯只读模式 · 零写操作
+            </span>
+          </div>
+          <p class="brand-sub">支持多选群（含我创建 / 管理 / 加入的群）、汇总成员列表、跨群查重并展示入群与最后发言时间</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnDemo" class="btn btn-ghost" type="button">加载示例数据</button>
+        <label class="btn btn-ghost file-btn" for="inputImportJson">
+          导入 JSON 快照
+          <input id="inputImportJson" type="file" accept=".json,application/json" hidden />
+        </label>
+        <button id="btnExportJson" class="btn btn-ghost" type="button" disabled>导出 JSON 快照</button>
+      </div>
+    </header>
+
+    <!-- Cookie 凭证栏 -->
+    <section class="auth-panel card">
+      <div class="auth-row">
+        <label class="auth-label" for="cookieInput">qun.qq.com Cookie</label>
+        <div class="cookie-input-wrap">
+          <input
+            id="cookieInput"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="请粘贴从 https://qun.qq.com/member.html 控制台复制的 Cookie（需包含 skey / p_skey）"
+          />
+          <button id="btnToggleCookie" class="icon-btn" type="button" title="显示/隐藏 Cookie">显示</button>
+          <button id="btnClearCookie" class="icon-btn" type="button" title="清空 Cookie">清空</button>
+        </div>
+        <button id="btnFetchGroups" class="btn btn-primary" type="button">获取群列表</button>
+      </div>
+
+      <div class="auth-meta">
+        <label class="checkbox-inline">
+          <input id="chkSaveCookie" type="checkbox" />
+          <span>在当前浏览器本地记住 Cookie（仅存 localStorage，不上传第三方）</span>
+        </label>
+        <button id="btnToggleGuide" class="link-btn" type="button">如何 3 秒获取 Cookie？</button>
+      </div>
+
+      <div id="cookieGuide" class="guide-box hidden">
+        <ol>
+          <li>在浏览器打开并登录 <a href="https://qun.qq.com/member.html" target="_blank" rel="noopener noreferrer">https://qun.qq.com/member.html</a></li>
+          <li>按 <code>F12</code> 打开开发者工具，切换到 <strong>Console（控制台）</strong></li>
+          <li>
+            输入并回车执行：
+            <code class="copy-code" id="copySnippet" title="点击复制">copy(document.cookie)</code>
+            <button id="btnCopySnippet" class="btn btn-xs btn-ghost" type="button">复制命令</button>
+            <span class="guide-tip">（首次粘贴如浏览器提示，先输入 <code>allow pasting</code> 回车）</span>
+          </li>
+          <li>回到本页粘贴到上方输入框，点击「获取群列表」即可。</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 主内容区：左侧多选群 + 右侧数据工作区 -->
+    <div class="workspace">
+      <!-- 左侧多选群面板 -->
+      <aside class="sidebar card">
+        <div class="sidebar-header">
+          <div>
+            <h2>群列表多选</h2>
+            <span id="groupSummaryText" class="muted-text">尚未加载群列表</span>
+          </div>
+          <span id="selectedCountBadge" class="count-pill">已选 0</span>
+        </div>
+
+        <div class="category-tabs" id="categoryTabs">
+          <button type="button" class="cat-tab active" data-cat="all">全部 <span data-cat-count="all">0</span></button>
+          <button type="button" class="cat-tab" data-cat="create">我创建 <span data-cat-count="create">0</span></button>
+          <button type="button" class="cat-tab" data-cat="manage">我管理 <span data-cat-count="manage">0</span></button>
+          <button type="button" class="cat-tab" data-cat="join">我加入 <span data-cat-count="join">0</span></button>
+        </div>
+
+        <div class="sidebar-search">
+          <input id="groupSearchInput" type="search" placeholder="搜索群名或群号..." />
+        </div>
+
+        <div class="sidebar-quick-actions">
+          <button id="btnSelectVisible" class="link-btn" type="button">全选当前</button>
+          <button id="btnClearSelection" class="link-btn" type="button">清空选择</button>
+          <button id="btnSelectFetched" class="link-btn" type="button">仅选已拉取</button>
+        </div>
+
+        <div id="groupList" class="group-list">
+          <div class="empty-state compact">
+            <p>暂无群列表</p>
+            <span>请先粘贴 Cookie 获取群列表，或点击右上角「加载示例数据」体验。</span>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div id="fetchProgressWrap" class="progress-wrap hidden">
+            <div class="progress-head">
+              <span id="fetchProgressText">准备拉取...</span>
+              <span id="fetchProgressPct">0%</span>
+            </div>
+            <div class="progress-bar">
+              <div id="fetchProgressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="sidebar-footer-btns">
+            <button id="btnFetchMembers" class="btn btn-primary btn-block" type="button" disabled>
+              拉取选中群成员
+            </button>
+            <button id="btnStopFetch" class="btn btn-danger hidden" type="button">停止</button>
+          </div>
+          <label class="checkbox-inline small-note">
+            <input id="chkForceRefresh" type="checkbox" />
+            <span>强制重新拉取已缓存的群</span>
+          </label>
+        </div>
+      </aside>
+
+      <!-- 右侧主面板 -->
+      <main class="main-panel">
+        <!-- 统计卡片 -->
+        <section class="stats-grid">
+          <div class="stat-card card">
+            <div class="stat-label">参与统计群数</div>
+            <div class="stat-value" id="statGroups">0</div>
+            <div class="stat-sub">当前已勾选且已拉取的群</div>
+          </div>
+          <div class="stat-card card">
+            <div class="stat-label">成员总人次</div>
+            <div class="stat-value" id="statTotalRows">0</div>
+            <div class="stat-sub">所有参与群成员数之和</div>
+          </div>
+          <div class="stat-card card">
+            <div class="stat-label">去重后独立 QQ</div>
+            <div class="stat-value" id="statUniqueUsers">0</div>
+            <div class="stat-sub">按 QQ 号去重后的实际人数</div>
+          </div>
+          <div class="stat-card card stat-card-accent" id="statDupCard" title="点击切换到重复成员列表">
+            <div class="stat-label">重复成员人数</div>
+            <div class="stat-value" id="statDupUsers">0</div>
+            <div class="stat-sub" id="statDupRate">出现在 ≥2 个群中的 QQ</div>
+          </div>
+        </section>
+
+        <!-- 主标签切换与数据视图 -->
+        <section class="content-card card">
+          <div class="view-tabs">
+            <button type="button" class="view-tab active" data-tab="duplicates">
+              重复成员列表（查重）
+              <span class="tab-badge badge-warn" id="tabBadgeDup">0</span>
+            </button>
+            <button type="button" class="view-tab" data-tab="members">
+              全部群成员列表
+              <span class="tab-badge" id="tabBadgeAll">0</span>
+            </button>
+          </div>
+
+          <!-- Tab 1: 重复成员单独列表 -->
+          <div id="panelDuplicates" class="tab-panel">
+            <div class="toolbar">
+              <div class="toolbar-group">
+                <input id="dupSearchInput" type="search" class="input-sm" placeholder="搜索 QQ号 / 昵称 / 群名片 / 群名..." />
+                <select id="dupMinGroupsSelect" class="select-sm" title="最低重复群数">
+                  <option value="2">重复 ≥ 2 群</option>
+                  <option value="3">重复 ≥ 3 群</option>
+                  <option value="4">重复 ≥ 4 群</option>
+                  <option value="5">重复 ≥ 5 群</option>
+                </select>
+                <select id="dupSortSelect" class="select-sm" title="排序方式">
+                  <option value="groups_desc">按重复群数：多 → 少</option>
+                  <option value="last_speak_desc">按最近发言：新 → 旧</option>
+                  <option value="last_speak_asc">按最近发言：旧 → 新（优先看潜水）</option>
+                  <option value="join_desc">按最早入群：新 → 旧</option>
+                  <option value="join_asc">按最早入群：旧 → 新</option>
+                  <option value="uin_asc">按 QQ 号升序</option>
+                </select>
+              </div>
+              <div class="toolbar-group">
+                <label class="checkbox-inline">
+                  <input id="chkExcludeManagers" type="checkbox" />
+                  <span>排除群主/管理</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="chkExcludeBot" type="checkbox" checked />
+                  <span>排除 Q群管家</span>
+                </label>
+                <button id="btnExportDupCsv" class="btn btn-sm btn-secondary" type="button" disabled>导出重复 CSV</button>
+              </div>
+            </div>
+
+            <div id="dupListContainer" class="dup-list">
+              <div class="empty-state">
+                <p>暂无查重数据</p>
+                <span>请在左侧勾选至少 2 个群并点击「拉取选中群成员」，系统将自动列出重复成员及其在每个群的入群时间和最后发言时间。</span>
+              </div>
+            </div>
+
+            <div id="dupPagination" class="pagination hidden"></div>
+          </div>
+
+          <!-- Tab 2: 全部群成员列表 -->
+          <div id="panelMembers" class="tab-panel hidden">
+            <div class="toolbar">
+              <div class="toolbar-group">
+                <input id="memSearchInput" type="search" class="input-sm" placeholder="搜索 QQ号 / 昵称 / 群名片..." />
+                <select id="memGroupFilter" class="select-sm">
+                  <option value="all">全部已选已拉取群</option>
+                </select>
+                <select id="memRoleFilter" class="select-sm">
+                  <option value="all">全部身份</option>
+                  <option value="0">群主</option>
+                  <option value="1">管理员</option>
+                  <option value="2">普通成员</option>
+                </select>
+                <select id="memSortSelect" class="select-sm">
+                  <option value="default">默认排序</option>
+                  <option value="last_speak_desc">最后发言：新 → 旧</option>
+                  <option value="last_speak_asc">最后发言：旧 → 新</option>
+                  <option value="join_desc">入群时间：新 → 旧</option>
+                  <option value="join_asc">入群时间：旧 → 新</option>
+                  <option value="qage_desc">Q 龄：高 → 低</option>
+                  <option value="uin_asc">QQ 号：升序</option>
+                </select>
+              </div>
+              <div class="toolbar-group">
+                <label class="checkbox-inline">
+                  <input id="chkOnlyDupMembers" type="checkbox" />
+                  <span>仅看重复成员</span>
+                </label>
+                <button id="btnExportAllCsv" class="btn btn-sm btn-secondary" type="button" disabled>导出全部 CSV</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>成员</th>
+                    <th>群名片</th>
+                    <th>QQ号</th>
+                    <th>所属群</th>
+                    <th>性别 / Q龄</th>
+                    <th>等级(积分)</th>
+                    <th>入群时间</th>
+                    <th>最后发言时间</th>
+                    <th>查重状态</th>
+                  </tr>
+                </thead>
+                <tbody id="memTableBody">
+                  <tr>
+                    <td colspan="9">
+                      <div class="empty-state">
+                        <p>暂无成员数据</p>
+                        <span>请先在左侧选择群并拉取成员。</span>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div id="memPagination" class="pagination hidden"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

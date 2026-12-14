@@ -1,0 +1,10 @@
+{
+  "name": "qq-group-member-dedup",
+  "version": "1.0.0",
+  "description": "QQ群多群成员查询与查重工具（纯只读本地应用）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "private": true
+}

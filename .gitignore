@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Exported snapshots & CSVs (may contain personal QQ group data)
+*.csv
+QQ群成员快照_*.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
