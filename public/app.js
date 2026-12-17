@@ -37,6 +37,10 @@
     memSort: 'default',
     onlyDupMembers: false,
     memPage: 1,
+    inactiveDays: 30,
+    includeNeverSpoke: true,
+    inactiveExcludeMgr: true,
+    memFilterInactive: false,
   };
 
   // DOM helpers
@@ -114,6 +118,12 @@
     btnMemClearKick: $('btnMemClearKick'),
     btnMemKickSelected: $('btnMemKickSelected'),
     btnExportAllCsv: $('btnExportAllCsv'),
+    memInactiveDaysInput: $('memInactiveDaysInput'),
+    presetDaysWrap: $('presetDaysWrap'),
+    chkIncludeNeverSpoke: $('chkIncludeNeverSpoke'),
+    chkInactiveExcludeMgr: $('chkInactiveExcludeMgr'),
+    chkMemFilterInactive: $('chkMemFilterInactive'),
+    btnMemSelectInactive: $('btnMemSelectInactive'),
     memTableBody: $('memTableBody'),
     memPagination: $('memPagination'),
 
@@ -162,6 +172,26 @@
     const n = Number(ts);
     if (!n || n <= 0) return '未知';
     return formatTimestamp(n);
+  }
+
+  function getInactiveSpeakDays(lastSpeakTime) {
+    const n = Number(lastSpeakTime);
+    if (!n || n <= 0) return Infinity;
+    const diffSec = Math.floor(Date.now() / 1000) - n;
+    if (diffSec < 0) return 0;
+    return Math.floor(diffSec / 86400);
+  }
+
+  function isMemberInactiveMatch(row) {
+    const days = Math.max(1, Number(state.inactiveDays) || 1);
+    if (state.inactiveExcludeMgr) {
+      if (row.role === 0 || row.role === 1 || row.uin === Q_BOT_UIN) return false;
+    }
+    const inactive = getInactiveSpeakDays(row.last_speak_time);
+    if (!Number.isFinite(inactive)) {
+      return state.includeNeverSpoke;
+    }
+    return inactive >= days;
   }
 
   function daysAgoText(ts, isSpeak = false) {
@@ -607,12 +637,13 @@
     });
   }
 
-  function getFilteredMembers(analysis) {
+  function getFilteredMembers(analysis, ignoreInactiveFilter = false) {
     const kw = state.memSearch.trim().toLowerCase();
     let list = analysis.allRows.filter((r) => {
       if (state.memGroupFilter !== 'all' && r.gc !== state.memGroupFilter) return false;
       if (state.memRoleFilter !== 'all' && String(r.role) !== state.memRoleFilter) return false;
       if (state.onlyDupMembers && (analysis.dupCountMap.get(r.uin) || 0) < 2) return false;
+      if (!ignoreInactiveFilter && state.memFilterInactive && !isMemberInactiveMatch(r)) return false;
       if (kw) {
         return (
           r.uin.includes(kw) ||
@@ -648,7 +679,25 @@
     return list;
   }
 
+  function updateInactiveSelectButton(analysis) {
+    const baseList = getFilteredMembers(analysis, true);
+    const matched = baseList.filter(
+      (r) => isMemberInactiveMatch(r) && getKickPermission(r.gc, r.role).allowed
+    );
+    const days = Math.max(1, Number(state.inactiveDays) || 1);
+    els.btnMemSelectInactive.disabled = matched.length === 0;
+    els.btnMemSelectInactive.textContent = `一键勾选 ≥${days}天未发言 (${matched.length})`;
+  }
+
+  function syncPresetDayChips() {
+    const cur = String(state.inactiveDays);
+    els.presetDaysWrap.querySelectorAll('.preset-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.days === cur);
+    });
+  }
+
   function renderMembersTab(analysis) {
+    updateInactiveSelectButton(analysis);
     const filtered = getFilteredMembers(analysis);
 
     if (!filtered.length) {
@@ -1626,6 +1675,56 @@
     });
     els.btnMemKickSelected.addEventListener('click', openKickModal);
     els.btnExportAllCsv.addEventListener('click', exportAllMembersCsv);
+
+    // Inactive days quick-select events
+    els.memInactiveDaysInput.addEventListener('input', () => {
+      const val = Math.max(1, Math.floor(Number(els.memInactiveDaysInput.value) || 1));
+      state.inactiveDays = val;
+      syncPresetDayChips();
+      state.memPage = 1;
+      renderMembersTab(computeAnalysis());
+    });
+    els.presetDaysWrap.addEventListener('click', (e) => {
+      const btn = e.target.closest('.preset-chip');
+      if (!btn) return;
+      const val = Number(btn.dataset.days) || 30;
+      state.inactiveDays = val;
+      els.memInactiveDaysInput.value = String(val);
+      syncPresetDayChips();
+      state.memPage = 1;
+      renderMembersTab(computeAnalysis());
+    });
+    els.chkIncludeNeverSpoke.addEventListener('change', () => {
+      state.includeNeverSpoke = els.chkIncludeNeverSpoke.checked;
+      state.memPage = 1;
+      renderMembersTab(computeAnalysis());
+    });
+    els.chkInactiveExcludeMgr.addEventListener('change', () => {
+      state.inactiveExcludeMgr = els.chkInactiveExcludeMgr.checked;
+      state.memPage = 1;
+      renderMembersTab(computeAnalysis());
+    });
+    els.chkMemFilterInactive.addEventListener('change', () => {
+      state.memFilterInactive = els.chkMemFilterInactive.checked;
+      state.memPage = 1;
+      renderMembersTab(computeAnalysis());
+    });
+    els.btnMemSelectInactive.addEventListener('click', () => {
+      const analysis = computeAnalysis();
+      const baseList = getFilteredMembers(analysis, true);
+      const matched = baseList.filter(
+        (r) => isMemberInactiveMatch(r) && getKickPermission(r.gc, r.role).allowed
+      );
+      if (!matched.length) {
+        showToast('当前筛选范围内没有符合条件的可踢出成员');
+        return;
+      }
+      for (const r of matched) {
+        state.kickSelections.add(kickKey(r.gc, r.uin));
+      }
+      renderAll();
+      showToast(`已勾选 ${matched.length} 位 ≥${state.inactiveDays} 天未发言的成员，可点击红色按钮确认踢出`, 'success');
+    });
 
     // Kick modal events
     els.btnCloseKickModal.addEventListener('click', closeKickModal);

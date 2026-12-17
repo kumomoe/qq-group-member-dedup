@@ -256,6 +256,40 @@
               </div>
             </div>
 
+            <!-- 按未发言天数自定义筛选 / 一键勾选条 -->
+            <div class="inactive-bar">
+              <div class="inactive-group">
+                <span class="inactive-label">未发言天数：≥</span>
+                <input id="memInactiveDaysInput" type="number" min="1" max="9999" value="30" class="input-sm input-days" />
+                <span class="inactive-label">天</span>
+                <div class="preset-days" id="presetDaysWrap">
+                  <button type="button" class="preset-chip" data-days="7">7天</button>
+                  <button type="button" class="preset-chip" data-days="10">10天</button>
+                  <button type="button" class="preset-chip" data-days="15">15天</button>
+                  <button type="button" class="preset-chip active" data-days="30">30天</button>
+                  <button type="button" class="preset-chip" data-days="60">60天</button>
+                  <button type="button" class="preset-chip" data-days="90">90天</button>
+                </div>
+              </div>
+              <div class="inactive-group">
+                <label class="checkbox-inline">
+                  <input id="chkIncludeNeverSpoke" type="checkbox" checked />
+                  <span>含从未发言</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="chkInactiveExcludeMgr" type="checkbox" checked />
+                  <span>排除管理/Q群管家</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="chkMemFilterInactive" type="checkbox" />
+                  <span>仅显示达标成员</span>
+                </label>
+                <button id="btnMemSelectInactive" class="btn btn-sm btn-secondary" type="button" disabled>
+                  一键勾选未发言 (0)
+                </button>
+              </div>
+            </div>
+
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
